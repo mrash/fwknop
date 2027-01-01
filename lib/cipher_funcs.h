@@ -48,6 +48,7 @@ size_t rij_decrypt(unsigned char *in, size_t len,
     unsigned char *out, int encryption_mode);
 int add_salted_str(fko_ctx_t ctx);
 int add_gpg_prefix(fko_ctx_t ctx);
+int has_short_pkesk_header(const char *b64_msg);
 
 #endif /* CIPHER_FUNCS_H */
 

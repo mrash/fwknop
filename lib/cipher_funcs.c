@@ -374,6 +374,19 @@ add_salted_str(fko_ctx_t ctx)
     return(FKO_SUCCESS);
 }
 
+/* An OpenPGP message starts with a PKESK packet.  GnuPG writes it with an
+ * old-format header (RFC 4880, section 4.2): tag byte 0x85 and a two-octet
+ * length for large packets (RSA, ElGamal, ML-KEM), or tag byte 0x84 and a
+ * one-octet length below 256 bytes (ECDH, e.g. cv25519).  Only the first form
+ * encodes to a constant "hQ" in base64 and can be stripped by the client.  The
+ * second form encodes to 'h' followed by 'A'-'P' and is sent unmodified.
+*/
+int
+has_short_pkesk_header(const char *b64_msg)
+{
+    return(b64_msg[0] == 'h' && b64_msg[1] >= 'A' && b64_msg[1] <= 'P');
+}
+
 /* See if we need to add the "hQ" string to the front of the
  * encrypted data.
 */
@@ -388,6 +401,9 @@ add_gpg_prefix(fko_ctx_t ctx)
     if(is_base64((unsigned char *)ctx->encrypted_msg,
                 ctx->encrypted_msg_len) == 0)
         return(FKO_ERROR_INVALID_DATA_ENCODE_NOTBASE64);
+
+    if(has_short_pkesk_header(ctx->encrypted_msg))
+        return(FKO_SUCCESS);
 
     if(constant_runtime_cmp(ctx->encrypted_msg,
             B64_GPG_PREFIX, B64_GPG_PREFIX_STR_LEN) != 0)
@@ -647,6 +663,46 @@ DECLARE_UTEST(test_aes_cbc_256, "aes cbc 256 test vectors") //http://www.inconte
 
 }
 
+DECLARE_UTEST(test_gpg_prefix, "GPG base64 prefix handling")
+{
+    struct fko_context  ctx;
+
+    /* Two-octet PKESK length (tag 0x85): RSA and ML-KEM recipients
+    */
+    CU_ASSERT(has_short_pkesk_header("hQEMA5Q/") == 0);
+    CU_ASSERT(has_short_pkesk_header("hQSaA5JP") == 0);
+
+    /* One-octet PKESK length (tag 0x84): cv25519 recipients
+    */
+    CU_ASSERT(has_short_pkesk_header("hF4DBMoA") == 1);
+    CU_ASSERT(has_short_pkesk_header("hL4DBMoA") == 1);
+
+    /* Two-octet form after the client has stripped "hQ"
+    */
+    CU_ASSERT(has_short_pkesk_header("EMA5Q/AA") == 0);
+    CU_ASSERT(has_short_pkesk_header("") == 0);
+
+    /* The stripped prefix is restored...
+    */
+    memset(&ctx, 0x0, sizeof(ctx));
+    ctx.encrypted_msg     = strdup("EMA5Q/AA");
+    ctx.encrypted_msg_len = 8;
+    CU_ASSERT(add_gpg_prefix(&ctx) == FKO_SUCCESS);
+    CU_ASSERT(strcmp(ctx.encrypted_msg, "hQEMA5Q/AA") == 0);
+    CU_ASSERT(ctx.encrypted_msg_len == 10);
+    free(ctx.encrypted_msg);
+
+    /* ...and a cv25519 message is left alone
+    */
+    memset(&ctx, 0x0, sizeof(ctx));
+    ctx.encrypted_msg     = strdup("hF4DBMoA");
+    ctx.encrypted_msg_len = 8;
+    CU_ASSERT(add_gpg_prefix(&ctx) == FKO_SUCCESS);
+    CU_ASSERT(strcmp(ctx.encrypted_msg, "hF4DBMoA") == 0);
+    CU_ASSERT(ctx.encrypted_msg_len == 8);
+    free(ctx.encrypted_msg);
+}
+
 int register_ts_aes_test(void)
 {
     ts_init(&TEST_SUITE(digest_test), TEST_SUITE_DESCR(digest_test), NULL, NULL);
@@ -656,6 +712,7 @@ int register_ts_aes_test(void)
     ts_add_utest(&TEST_SUITE(digest_test), UTEST_FCT(test_aes_cbc_128), UTEST_DESCR(test_aes_cbc_128));
     ts_add_utest(&TEST_SUITE(digest_test), UTEST_FCT(test_aes_cbc_192), UTEST_DESCR(test_aes_cbc_192));
     ts_add_utest(&TEST_SUITE(digest_test), UTEST_FCT(test_aes_cbc_256), UTEST_DESCR(test_aes_cbc_256));
+    ts_add_utest(&TEST_SUITE(digest_test), UTEST_FCT(test_gpg_prefix), UTEST_DESCR(test_gpg_prefix));
 
     return register_ts(&TEST_SUITE(digest_test));
 }

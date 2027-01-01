@@ -556,7 +556,8 @@ fko_get_spa_data(fko_ctx_t ctx, char **spa_data)
     */
     if(ctx->encryption_type == FKO_ENCRYPTION_RIJNDAEL)
         *spa_data += B64_RIJNDAEL_SALT_STR_LEN;
-    else if(ctx->encryption_type == FKO_ENCRYPTION_GPG)
+    else if(ctx->encryption_type == FKO_ENCRYPTION_GPG
+            && ! has_short_pkesk_header(ctx->encrypted_msg))
         *spa_data += B64_GPG_PREFIX_STR_LEN;
 
     return(FKO_SUCCESS);
